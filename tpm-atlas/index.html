@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TPM 2.0 · ShundaZhang</title>
+<link rel="icon" href="../favicon.svg">
+<link rel="stylesheet" href="tpm.css?v=95f8b6ecb75c">
+<script src="../language.js"></script>
+<script defer src="tpm.js?v=e536ff8ab137"></script>
+</head>
+<body id="top">
+<header><div class="wrap"><a href="../index.html">← Home</a>
+<div class="lang"><a data-atlas-lang="en" href="index.html" lang="en" aria-current="page">EN</a><a data-atlas-lang="zh" href="index.zh.html" lang="zh-CN" aria-current="false">中文</a></div></div></header>
+<div class="hero"><div class="wrap">
+<div><div class="kicker">20 / PLATFORM SECURITY</div>
+<h1>TPM 2.0</h1>
+<p>How can a server tell what booted on a device? Follow an attestation key from enrollment to a signed Quote.</p>
+<a class="cta" href="#intro">Start reading ↓</a><a href="#lab">Run the lab ↗</a></div>
+<div class="circuit"><div class="chip" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 6 53 14V30Q53 47 32 58Q11 47 11 30V14Z"/><path d="M21 31l8 8 15-17"/></svg></div>
+<ol><li><small>01</small><b>Enroll</b><span>EK / AK</span></li><li><small>02</small><b>Measure</b><span>PCR / LOG</span></li><li><small>03</small><b>Attest</b><span>NONCE / QUOTE</span></li><li><small>04</small><b>Verify</b><span>POLICY</span></li></ol></div>
+</div></div>
+<div class="wrap layout"><nav aria-label="Chapters"><div class="kicker">Reading index</div><a href="#intro"><span>01</span>TPM functions</a><a href="#objects"><span>02</span>Objects & sealing</a><a href="#keys"><span>03</span>EK / AK / Name</a><a href="#enroll"><span>04</span>Enrollment</a><a href="#pcr"><span>05</span>PCR & event log</a><a href="#quote"><span>06</span>Remote attestation</a><a href="#vtpm"><span>07</span>Virtual TPM</a><a href="#tools"><span>08</span>tpm2-tools</a><a href="#lab"><span>09</span>Quote lab</a></nav>
+<main><section id="intro"><div class="kicker">01 / TPM functions</div><h2>What can a machine prove?</h2><p>A server asks a laptop for its boot state before releasing a volume key. A screenshot of a green check is easy to copy. Instead, the laptop can ask a Trusted Platform Module (TPM) to sign a fresh challenge together with a digest of its measurements. The server still needs to recognize the signer and know which measurements it accepts.</p><figure><figcaption>Three operations inside the TPM, one decision outside</figcaption><ol class="flow"><li><b>Protect</b><span>An authorization policy controls key use.</span></li><li><b>Extend</b><span>Fold a supplied digest into a register.</span></li><li><b>Quote</b><span>Sign a structured report with a challenge.</span></li><li><b>Appraise</b><span>A verifier applies its own reference policy.</span></li></ol></figure><div class="gridtable"><table><thead><tr><th scope="col">Capability</th><th scope="col">Commands / objects</th><th scope="col">Example and limit</th></tr></thead><tbody><tr><th scope="row">Key protection</th><td data-col="Commands / objects">CreatePrimary · Create · Load · Sign</td><td data-col="Example and limit">Keep a signing key non-duplicable. A caller that satisfies its policy can still request signatures.</td></tr><tr><th scope="row">Sealing</th><td data-col="Commands / objects">PolicyPCR · Unseal</td><td data-col="Example and limit">Protect a small unlock secret, not an entire disk. Bulk encryption runs outside the TPM.</td></tr><tr><th scope="row">Integrity</th><td data-col="Commands / objects">PCR_Extend · PCR_Read · Quote</td><td data-col="Example and limit">Firmware or the OS measures the code. The TPM cannot tell whether a supplied digest describes what really ran.</td></tr><tr><th scope="row">Persistent state</th><td data-col="Commands / objects">NV_DefineSpace · NV_Increment</td><td data-col="Example and limit">A protected NV counter can support rollback policy. Index deletion, reprovisioning and vTPM snapshots must also be controlled.</td></tr><tr><th scope="row">Cryptographic services</th><td data-col="Commands / objects">GetRandom · HMAC · GetCapability</td><td data-col="Example and limit">Inspect supported algorithms and limits; implementations need not offer identical capabilities.</td></tr></tbody></table></div><aside><b>Verification and measurement are complementary</b><p>Secure Boot decides whether the next image may run. Measured boot records evidence about the path taken. A signature on a measurement alone does not mean that the path is approved.</p></aside><a class="related" href="../secure-boot-atlas/index.html">From silicon to Secure Boot ↗</a><div class="refs"><a href="https://learn.microsoft.com/en-us/windows/security/hardware-security/tpm/tpm-fundamentals" target="_blank" rel="noopener noreferrer">Microsoft · TPM fundamentals ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://www.kernel.org/doc/html/latest/security/tpm/tpm-security.html" target="_blank" rel="noopener noreferrer">Linux · TPM security ↗</a></div></section><section id="objects"><div class="kicker">02 / Objects & sealing</div><h2>Where does a TPM key live?</h2><p>Think of a TPM object as a public description plus a protected sensitive part. TPM 2.0 groups objects under hierarchies. A hierarchy seed and a primary template can reproduce a primary key under the same conditions. A reset of the relevant seed breaks that assumption.</p><div class="gridtable"><table><thead><tr><th scope="col">Hierarchy</th><th scope="col">Typical use</th><th scope="col">What changes its meaning?</th></tr></thead><tbody><tr><th scope="row">Endorsement</th><td data-col="Typical use">Endorsement Key (EK)</td><td data-col="What changes its meaning?">A credential can bind a public EK to a manufacturer or service. Template and algorithm matter.</td></tr><tr><th scope="row">Storage / Owner</th><td data-col="Typical use">Storage Root Key (SRK)</td><td data-col="What changes its meaning?">A storage parent protects child objects. Wrapped blobs may live on disk.</td></tr><tr><th scope="row">Platform</th><td data-col="Typical use">Platform administration</td><td data-col="What changes its meaning?">Usually controlled by platform firmware, distinct from the OS owner.</td></tr><tr><th scope="row">Null</th><td data-col="Typical use">Temporary objects</td><td data-col="What changes its meaning?">The null seed changes on TPM Reset. Do not build a long-lived identity on it.</td></tr></tbody></table></div><figure><figcaption>A sealed unlock secret · one possible local policy</figcaption><ol class="flow"><li><b>PolicyPCR</b><span>Compute the expected policy digest in a trial session.</span></li><li><b>Create</b><span>Set authPolicy on a sealed object; avoid a password-only bypass path.</span></li><li><b>Load</b><span>Load under the correct parent and satisfy the real policy session.</span></li><li><b>Unseal</b><span>Recover a small secret if authorized. Protect the receiving process too.</span></li></ol></figure><p>A transient handle is a runtime reference; a persistent handle keeps an object addressable across restarts. A context file is not a permanent private key backup. Before a firmware upgrade, test recovery and an approved way to update the policy, such as PolicyAuthorize with a protected policy signer.</p><div class="refs"><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_policypcr.1/" target="_blank" rel="noopener noreferrer">tpm2_policypcr ↗</a><a href="https://www.kernel.org/doc/html/latest/security/tpm/tpm-security.html" target="_blank" rel="noopener noreferrer">Linux · TPM security ↗</a></div></section><section id="keys"><div class="kicker">03 / EK / AK / Name</div><h2>Who vouched for the signing key?</h2><div class="gridtable"><table><thead><tr><th scope="col">Identity</th><th scope="col">Purpose</th><th scope="col">Not the same as…</th></tr></thead><tbody><tr><th scope="row">EK</th><td data-col="Purpose">A typical restricted decryption key used in credential activation. Its private part stays protected.</td><td data-col="Not the same as…">Not the routine Quote signer. A TPM may support multiple EK templates.</td></tr><tr><th scope="row">EK cert</th><td data-col="Purpose">An issuer signs a certificate containing the EK public key. Check trust anchors, profile, status and key equality.</td><td data-col="Not the same as…">A self-reported public key does not prove hardware provenance.</td></tr><tr><th scope="row">AK</th><td data-col="Purpose">An attestation key signs TPM-generated structures. Register its public area and permitted attributes.</td><td data-col="Not the same as…">The EK does not normally issue the AK certificate. A registrar can certify or pin the AK.</td></tr><tr><th scope="row">Name</th><td data-col="Purpose">Identifies the public area, including attributes and authorization policy.</td><td data-col="Not the same as…">Neither a slot number nor just the public key’s PEM fingerprint.</td></tr></tbody></table></div><h3>Why hash more than the public key?</h3><pre><code>Name = nameAlg_ID ‖ H_nameAlg(marshal(TPMT_PUBLIC))
+SHA-256: 00 0b ‖ 32-byte digest</code></pre><p>For this SHA-256 AK, hash the wire encoding of TPMT_PUBLIC, not the outer TPM2B_PUBLIC length. The verifier checks restricted and sign, rejects decrypt, and checks fixedTPM, fixedParent and sensitiveDataOrigin for this profile. It must compute the Name itself. Otherwise it could challenge one object but register another.</p><p>An AK can be rotated per tenant to limit correlation. Keeping the EK out of routine Quote requests reduces exposure of a stable identifier. Deactivate the old registration on replacement or decommissioning.</p><div class="refs"><a href="https://www.trustedcomputinggroup.org/resources/documents/http-trustedcomputinggroup-org-wp-content-uploads-tcg-ek-credential-profile" target="_blank" rel="noopener noreferrer">TCG · EK Credential Profile ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation" target="_blank" rel="noopener noreferrer">Microsoft · Key attestation ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_createak.1/" target="_blank" rel="noopener noreferrer">tpm2_createak ↗</a></div></section><section id="enroll"><div class="kicker">04 / Enrollment</div><h2>Register an AK without exporting private keys</h2><p>Local provisioning makes the TPM usable. Remote enrollment lets a service decide which AK to trust for a particular asset. These are different operations. Assume the registrar already trusts an EK certificate chain or a public EK fingerprint recorded during controlled provisioning.</p><figure><figcaption>Credential activation · the secret moves once</figcaption><ol class="seq"><li><b>Device</b><span>→</span><b>Verifier</b><p>01  Send EK evidence, AK public area and asset identifier over an authenticated channel.</p></li><li><b>Device</b><span>←</span><b>Verifier</b><p>02  Verify EK and AK profile. Choose random S. MakeCredential(EKpub, S, NameAK) creates a credential blob and encrypted secret. Return both.</p></li><li><b>Device</b><span>→</span><b>Verifier</b><p>03  ActivateCredential uses the EK and the named AK under their authorizations. Return a proof of S bound to the enrollment session.</p></li><li><b>Device</b><span>←</span><b>Verifier</b><p>04  Check the proof, consume S and bind this asset to the approved AK, tenant and policy version. Return enrollment status.</p></li></ol></figure><p>For an RSA EK, the credential maker protects a seed with the EK public key. Keys derived from that seed protect the credential and bind it to the object Name. Activation needs the matching EK and named object in the same TPM. This establishes a relationship between keys, not an approved boot state or physical proximity to the requester.</p><aside><b>Do not bootstrap trust from the same untrusted request</b><p>If the registrar accepts any submitted EK, a software emulator can pass activation. Separately authenticate the device and tenant, enforce challenge expiry and rate limits, and bind enrollment and later requests to their intended channels.</p></aside><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_makecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_makecredential ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_activatecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_activatecredential ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/http-trustedcomputinggroup-org-wp-content-uploads-tcg-ek-credential-profile" target="_blank" rel="noopener noreferrer">TCG · EK Credential Profile ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="pcr"><div class="kicker">05 / PCR & event log</div><h2>What does a PCR remember?</h2><p>A Platform Configuration Register holds a running commitment, not a list of files. A bank is a set of PCRs using one hash algorithm. SHA-256 PCR 7 and SHA-1 PCR 7 are different registers. An extend combines the previous value with the supplied event digest in that order.</p><pre><code>d₁ = H(event₁)          d₂ = H(event₂)
+P₁ = H(P₀ ‖ d₁)         P₂ = H(P₁ ‖ d₂)
+P₂ = H(H(P₀ ‖ d₁) ‖ d₂)</code></pre><p>Here ‖ joins raw bytes, not printed hex strings. Initial values and reset rights depend on the platform, startup locality and PCR class. This exercise starts an emulator’s SHA-256 PCR 16 at 32 zero bytes. It does not reset a physical TPM.</p><div class="lab" hidden><fieldset><legend>PCR 16 · edit a byte or change the order</legend>
+    <label>Event A<input value="boot:v1" maxlength="128" spellcheck="false"></label>
+    <label>Event B<input value="extra" maxlength="128" spellcheck="false"></label></fieldset>
+    <div class="actions"><button type="button">Swap A and B ⇄</button><button type="button">Reset ↺</button></div>
+    <div class="hashes" aria-live="polite"></div>
+    <small>UTF-8 · no trailing newline · computed locally with Web Crypto</small></div><h3>PCR index map · a PC and Linux example</h3><div class="gridtable"><table><thead><tr><th scope="col">Index</th><th scope="col">Common writer / input</th><th scope="col">How to interpret it</th></tr></thead><tbody><tr><th scope="row">0 / 1</th><td data-col="Common writer / input">Core firmware code / platform configuration</td><td data-col="How to interpret it">A firmware update and a settings change can affect different PCRs.</td></tr><tr><th scope="row">2 / 3</th><td data-col="Common writer / input">Option ROMs / extension configuration</td><td data-col="How to interpret it">Check add-in devices as well as the main board.</td></tr><tr><th scope="row">4 / 5</th><td data-col="Common writer / input">Boot applications / partition information</td><td data-col="How to interpret it">Look for a replaced EFI loader or changed GPT.</td></tr><tr><th scope="row">6 / 7</th><td data-col="Common writer / input">Platform-specific events / Secure Boot policy and authorities</td><td data-col="How to interpret it">PCR 7 is not an on/off bit. Different trusted databases and signer paths can produce different values.</td></tr><tr><th scope="row">8 / 9</th><td data-col="Common writer / input">GRUB commands / files, Linux initrd measurements</td><td data-col="How to interpret it">Which inputs arrive here depends on the loader and initrd delivery path.</td></tr><tr><th scope="row">10</th><td data-col="Common writer / input">Linux IMA runtime measurements</td><td data-col="How to interpret it">Can keep changing after startup; request the matching IMA log.</td></tr><tr><th scope="row">11 / 12</th><td data-col="Common writer / input">systemd-stub UKI sections and boot phases / parameters and add-ons</td><td data-col="How to interpret it">Boot phases can extend PCR 11 even without an image change.</td></tr><tr><th scope="row">13 / 14</th><td data-col="Common writer / input">systemd extension images / shim MOK-related policy</td><td data-col="How to interpret it">Follow the actual loader and version. These are not universal hardware definitions.</td></tr><tr><th scope="row">15 / 16</th><td data-col="Common writer / input">OS-defined use / debugging</td><td data-col="How to interpret it">Use PCR 16 only in the disposable lab here, never as sole production evidence.</td></tr><tr><th scope="row">17–22 / 23</th><td data-col="Common writer / input">Dynamic root of trust / application use</td><td data-col="How to interpret it">Dynamic launch uses special reset and locality rules. Check the platform profile.</td></tr></tbody></table></div><h3>The event log explains the number</h3><p>Replay the correct bank from its defined initial state. Process matching events in order, treating non-extending records such as EV_NO_ACTION according to their format. Compare the reconstructed values to the signed digest, then appraise each important event against approved artifacts and configuration.</p><p>Matching replay binds the sequence of extended digests, not arbitrary log descriptions. For example, use the specified PE/COFF image hash rather than hashing a path string. Validate event semantics and measurement coverage; a matching but incomplete measurement design still leaves gaps.</p><div class="refs"><a href="https://uapi-group.org/specifications/specs/linux_tpm_pcr_registry/" target="_blank" rel="noopener noreferrer">UAPI · Linux PCR registry ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_pcrextend.1/" target="_blank" rel="noopener noreferrer">tpm2_pcrextend ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_eventlog.1/" target="_blank" rel="noopener noreferrer">tpm2_eventlog ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="quote"><div class="kicker">06 / Remote attestation</div><h2>What does a Quote actually sign?</h2><figure><figcaption>A new challenge for every decision</figcaption><ol class="seq"><li><b>Device</b><span>←</span><b>Verifier</b><p>01  Send unpredictable nonce N and requested bank / indices. Retain the expected selection, policy and expiry.</p></li><li><b>Device</b><span>→</span><b>Verifier</b><p>02  TPM2_Quote signs a TPMS_ATTEST structure using the registered AK. Send the structure, signature, PCR values and corresponding event logs.</p></li><li><b>Device</b><span>←</span><b>Verifier</b><p>03  Verify, consume the challenge and evaluate the reference policy. Return a scoped, short-lived decision to the relying party.</p></li></ol></figure><pre><code>TPMS_ATTEST
+├─ magic = 0xff544347   type = 0x8018 (QUOTE)
+├─ qualifiedSigner      extraData = N
+├─ clockInfo            firmwareVersion
+└─ attested.quote
+   ├─ pcrSelect = sha256:16
+   └─ pcrDigest = SHA256(PCR16)
+
+signature = Sign_AK(marshal(TPMS_ATTEST))</code></pre><p>In this RSA/SHA-256 example the Quote covers the serialized structure, not the event log. For multiple selected values, concatenate the raw PCRs in the selection order, ascending by index within each bank, then hash using the Quote signing scheme’s hash. This hash need not be the bank algorithm. The selection itself is also signed.</p><figure><figcaption>Four independent checks</figcaption><ol class="flow"><li><b>Identity</b><span>Verify with the enrolled AK, expected type, signer profile and allowed algorithm.</span></li><li><b>Freshness</b><span>Match the current, unused nonce and session. Reject stale or duplicate results.</span></li><li><b>Coverage</b><span>Require the exact selection and recompute pcrDigest. Replay relevant logs.</span></li><li><b>Policy</b><span>Compare with approved versions, configuration and revocations. Fail closed if evidence is missing.</span></li></ol></figure><aside><b>What about a relay?</b><p>A nonce prevents simple reuse but does not bind the network endpoint by itself. In a production protocol bind the challenge to the intended session, relying party and key receiving the result. TPM clock data is not a substitute for verifier-side freshness checks.</p></aside><a class="related" href="/trusted-boot-attestation-atlas/index.html">Explore the RATS roles ↗</a><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9334.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9334 ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="vtpm"><div class="kicker">07 / Virtual TPM</div><h2>Who controls a virtual TPM?</h2><figure><figcaption>QEMU + swtpm · one software instance per VM</figcaption><ol class="flow"><li><b>Guest</b><span>UEFI and the guest driver send TPM commands.</span></li><li><b>QEMU</b><span>A TIS or CRB frontend presents a TPM device.</span></li><li><b>swtpm</b><span>A socket carries requests to a software TPM using libtpms.</span></li><li><b>State</b><span>Separate state storage preserves seeds, NV and persistent objects.</span></li></ol></figure><h3>How libvirt describes it</h3><pre><code>&lt;devices&gt;
+  &lt;tpm model=&quot;tpm-crb&quot;&gt;
+    &lt;backend type=&quot;emulator&quot; version=&quot;2.0&quot;/&gt;
+  &lt;/tpm&gt;
+&lt;/devices&gt;</code></pre><p>This is a domain XML fragment for a compatible machine, not a complete VM. libvirt can manage the emulator lifecycle and its private state. The frontend defines the register interface seen by the guest; the backend determines who implements the commands. The standalone lab below connects directly to swtpm and does not start QEMU.</p><div class="gridtable"><table><thead><tr><th scope="col">Implementation</th><th scope="col">Trust boundary</th><th scope="col">Review question</th></tr></thead><tbody><tr><th scope="row">dTPM / fTPM</th><td data-col="Trust boundary">Discrete TPM hardware / firmware in a protected processor environment.</td><td data-col="Review question">Which firmware, buses, isolation mechanisms and vendor roots are trusted?</td></tr><tr><th scope="row">Passthrough</th><td data-col="Trust boundary">Guest accesses a host TPM through a backend. Not a fresh private chip per VM.</td><td data-col="Review question">Are exclusive ownership, boot measurements and migration restrictions understood?</td></tr><tr><th scope="row">swtpm</th><td data-col="Trust boundary">Software process and state under host management.</td><td data-col="Review question">Who can copy or restore state? Encryption at rest alone does not stop a privileged live host.</td></tr><tr><th scope="row">Azure Confidential VM</th><td data-col="Trust boundary">On supported deployments a hardware report binds the guest vTPM AK to a protected VM environment.</td><td data-col="Review question">Verify the report, TCB, measured environment and AK binding before relying on the guest Quote.</td></tr></tbody></table></div><aside><b>Migration is an identity operation</b><p>Coordinate disk, memory and vTPM state. Authenticate the destination, protect transfer keys, prevent the source from resuming and track a generation outside rollbackable state. A clone should usually receive a new identity. Losing the vTPM can make a sealed disk key unavailable.</p></aside><div class="refs"><a href="https://www.qemu.org/docs/master/specs/tpm.html" target="_blank" rel="noopener noreferrer">QEMU · TPM device ↗</a><a href="https://libvirt.org/formatdomain.html#tpm-device" target="_blank" rel="noopener noreferrer">libvirt · TPM device ↗</a><a href="https://github.com/stefanberger/swtpm" target="_blank" rel="noopener noreferrer">swtpm · Emulator ↗</a><a href="https://learn.microsoft.com/en-us/azure/confidential-computing/virtual-tpms-in-azure-confidential-vm" target="_blank" rel="noopener noreferrer">Azure · Confidential VM vTPM ↗</a></div></section><section id="tools"><div class="kicker">08 / tpm2-tools</div><h2>Start with the right device</h2><p>On Linux, tpm2-tools uses a TCTI transport to reach a TPM. /dev/tpmrm0 is the kernel resource-manager device. It manages transient resources for clients. /dev/tpm0 is the raw interface. Check the transport before each experiment; an unset variable may cause automatic device selection.</p><h3>Read-only inventory on an authorized Linux system</h3><pre><code>ls -l /dev/tpm*
+(
+  export TPM2TOOLS_TCTI=device:/dev/tpmrm0
+  tpm2_getcap properties-fixed
+  tpm2_getcap pcrs
+  tpm2_getcap handles-persistent
+  tpm2_pcrread sha256:0,2,4,7
+)
+tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements</code></pre><p>The subshell limits the transport setting. Look for the manufacturer, firmware revision, enabled banks and persistent handles. Use only an allocated bank. The firmware log needs the relevant kernel support, mounted securityfs and read permission. A missing log does not mean PCRs are zero. Do not publish machine identifiers or raw event logs casually.</p><div class="gridtable"><table><thead><tr><th scope="col">Command pair</th><th scope="col">Input → output</th><th scope="col">Pitfall</th></tr></thead><tbody><tr><th scope="row">createek / createak</th><td data-col="Input → output">Template and parent → public area, object reference, Name.</td><td data-col="Pitfall">Creating an EK does not produce a vendor certificate.</td></tr><tr><th scope="row">makecredential / activatecredential</th><td data-col="Input → output">EK public area, AK Name and S → blob → recovered S.</td><td data-col="Pitfall">The registrar can run MakeCredential offline with -T none. Activation needs the target TPM and authorizations.</td></tr><tr><th scope="row">quote / checkquote</th><td data-col="Input → output">AK, nonce and selection → message, signature and PCR file.</td><td data-col="Pitfall">Supply the stored nonce and registered AK, not replacements supplied in the response. Check the exact selection separately.</td></tr><tr><th scope="row">pcrread / eventlog</th><td data-col="Input → output">Current values / firmware event sequence.</td><td data-col="Pitfall">A live register may change between reads. Capture a coherent snapshot and include later OS logs as needed.</td></tr></tbody></table></div><aside><b>Keep writes in the simulator</b><p>Do not clear a production TPM, evict persistent objects or extend real PCRs to follow a tutorial. The lab uses a fresh, network-isolated software TPM with no host device mapping.</p></aside><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_pcrread.1/" target="_blank" rel="noopener noreferrer">tpm2_pcrread ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_eventlog.1/" target="_blank" rel="noopener noreferrer">tpm2_eventlog ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_createak.1/" target="_blank" rel="noopener noreferrer">tpm2_createak ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a></div></section><section id="lab"><div class="kicker">09 / Quote lab</div><h2>One enrollment, three verdicts</h2><p>Run a real credential activation and signed Quote with a software TPM. Device and verifier are two logical roles in one disposable container. Files in wire/ stand in for messages. The verifier knows the lab EK at provisioning and computes an independent reference from the approved string boot:v1. No hardware certificate, remote network or production event log is involved.</p><div class="downloads"><a download href="Dockerfile">↓ Dockerfile</a><a download href="quote-lab.sh">↓ quote-lab.sh</a></div><h3>1 · Build and run</h3><p>Save both files under their original names in one folder. Read the script before running it. Build with Docker and network access to Debian, then run offline in Bash or a compatible shell. No sudo inside the container, no mounted host directories. The container disappears when the script ends.</p><pre><code>docker build -t tpm-atlas-local:bookworm - &lt; Dockerfile
+docker run --rm -i --network none --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=32m --cap-drop ALL \
+  --security-opt=no-new-privileges tpm-atlas-local:bookworm &lt; quote-lab.sh</code></pre><h3>2 · Trace the evidence</h3><figure><figcaption>One run, three directories</figcaption><ol class="flow"><li><b>device/</b><span>AK context and recovered enrollment secret.</span></li><li><b>wire/</b><span>Challenge, public area and signed evidence.</span></li><li><b>verifier/</b><span>Pinned EK, enrolled AK, nonce and local policy.</span></li><li><b>Verdict</b><span>Separate verification from policy evaluation.</span></li></ol></figure><pre><code>quote() {
+    tpm2_quote -Q -c device/ak.ctx -l sha256:16 -g sha256 \
+      -q wire/challenge -m wire/msg -s wire/sig -o wire/pcrs
+    tpm2_flushcontext -t
+}
+check() {
+    tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+      -g sha256 -q verifier/nonce -f wire/pcrs
+}</code></pre><p>The verifier checks a restricted RSA signing profile and recomputes the AK Name. It checks an HMAC made with the activation secret before storing the AK public area. For every new decision it generates 32 random challenge bytes. The Quote selection is exactly SHA-256 PCR 16, encoded as one bank with the three-byte bitmap 00 00 01.</p><pre><code>approved = SHA256(&quot;boot:v1&quot;)
+PCR16 = SHA256(00 × 32 ‖ approved)
+expected pcrDigest = SHA256(PCR16)</code></pre><h3>3 · Predict the three outcomes</h3><div class="gridtable"><table><thead><tr><th scope="col">Case</th><th scope="col">Cryptographic check</th><th scope="col">Decision</th></tr></thead><tbody><tr><th scope="row">boot:v1</th><td data-col="Cryptographic check">Enrolled signer, fresh nonce, matching PCR file.</td><td data-col="Decision">ACCEPT · matches the independent baseline.</td></tr><tr><th scope="row">Replay</th><td data-col="Cryptographic check">Original signature is intact but the verifier expects a different nonce.</td><td data-col="Decision">REJECT · the old response still verifies against the previous nonce as a control.</td></tr><tr><th scope="row">boot:v1 → extra</th><td data-col="Cryptographic check">Fresh signature and PCR file are valid.</td><td data-col="Decision">REJECT · digest differs from the approved single-event state.</td></tr></tbody></table></div><p>Compare these two signed digests to the PCR calculator above. The first is H(P₁), not P₁ itself. The second is H(P₂).</p><pre><code>H(P₁) = c9453f1b4905b7e8afa7cd4a7bac39b26a904b6bd4bf86d17bc0ffc0a8aaaa71
+H(P₂) = 69b085950f80491c7716e9c68e873d7877cdf74248eec7dc98ca57f012e8802d</code></pre><a class="related" href="#pcr">Open PCR calculator ↑</a><details><summary>Read the complete lab script</summary><pre><code>#!/bin/bash
+# Single-container protocol trace. No real TPM, network peer or manufacturer certificate.
+set -euo pipefail
+umask 077
+if [[ ! -f /.dockerenv || -e /dev/tpm0 || -e /dev/tpmrm0 ]]; then
+    echo &quot;Use the documented disposable Docker container, without a TPM device.&quot; &gt;&amp;2
+    exit 1
+fi
+work=$(mktemp -d /tmp/quote.XXXXXXXX)
+cd &quot;$work&quot;
+mkdir state device verifier wire
+export TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321
+swtpm socket --tpm2 --tpmstate dir=state \
+  --server type=tcp,port=2321,bindaddr=127.0.0.1 \
+  --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init &amp;
+pid=$!
+trap &#x27;kill &quot;$pid&quot; 2&gt;/dev/null || true&#x27; EXIT
+ready=no
+for i in {1..60}; do
+    kill -0 &quot;$pid&quot;
+    if tpm2_startup -c 2&gt;startup.log; then ready=yes; break; fi
+    sleep 0.05
+done
+[[ $ready == yes ]] || { cat startup.log; exit 1; }
+kill -0 &quot;$pid&quot;
+tpm2_getcap properties-fixed &gt;device/properties
+tpm2_quote -v
+
+# 1. Provision a lab identity. The verifier pins this EK locally BEFORE enrollment.
+# Production needs an independently trusted EK, approved templates and asset binding.
+ek=0x81010001
+tpm2_createek -Q -G rsa -c &quot;$ek&quot; -u device/ek.pub
+cp device/ek.pub verifier/pinned.ek
+tpm2_createak -Q -C &quot;$ek&quot; -G rsa -g sha256 -s rsassa \
+    -c device/ak.ctx -u wire/ak.pub -n device/ak.name
+tpm2_flushcontext -t
+# Recompute Name using the marshaled TPMT_PUBLIC (skip TPM2B length).
+name=$(python3 - &lt;&lt;&#x27;PY&#x27;
+from hashlib import sha256
+from pathlib import Path
+b=Path(&#x27;wire/ak.pub&#x27;).read_bytes()
+if int.from_bytes(b[:2],&#x27;big&#x27;)!=len(b)-2 or b[2:6]!=bytes.fromhex(&#x27;0001000b&#x27;):
+    raise SystemExit(&#x27;expected RSA / SHA-256&#x27;)
+attrs=int.from_bytes(b[6:10],&#x27;big&#x27;)
+if (attrs &amp; 0x70032)!=0x50032:
+    raise SystemExit(&#x27;expected restricted, signing, fixedTPM, fixedParent, sensitiveDataOrigin&#x27;)
+print(&#x27;000b&#x27;+sha256(b[2:]).hexdigest())
+PY
+)
+# 2. Verifier -&gt; device: an activation challenge, not a Quote nonce.
+openssl rand -out verifier/secret 32
+tpm2_makecredential -Q -T none -u verifier/pinned.ek -n &quot;$name&quot; \
+    -s verifier/secret -o wire/credential
+tpm2_startauthsession --policy-session -S device/session
+tpm2_policysecret -Q -S device/session -c e
+tpm2_activatecredential -Q -c device/ak.ctx -C &quot;$ek&quot; \
+    -P session:device/session -i wire/credential -o device/recovered
+tpm2_flushcontext device/session
+tpm2_flushcontext -t
+# Exchange a proof instead of the raw secret. Lab directories simulate protocol roles.
+proof() {
+    python3 -c &#x27;import hmac,sys; print(hmac.digest(open(sys.argv[1],&quot;rb&quot;).read(),b&quot;enroll-v1&quot;+bytes.fromhex(sys.argv[2]),&quot;sha256&quot;).hex())&#x27; &quot;$1&quot; &quot;$name&quot;
+}
+proof device/recovered &gt;wire/proof
+proof verifier/secret &gt;verifier/expected
+cmp wire/proof verifier/expected
+cp wire/ak.pub verifier/enrolled.ak
+echo &quot;ENROLLED: activation proof matches&quot;
+
+# 3. This mock device starts at 32 zero bytes and measures one synthetic event.
+extend() {
+    local digest
+    digest=$(printf %s &quot;$1&quot; | openssl dgst -sha256 -r | cut -d&#x27; &#x27; -f1)
+    tpm2_pcrextend &quot;16:sha256=$digest&quot;
+}
+issue() {
+    openssl rand -out verifier/nonce 32
+    cp verifier/nonce wire/challenge
+}
+quote() {
+    tpm2_quote -Q -c device/ak.ctx -l sha256:16 -g sha256 \
+      -q wire/challenge -m wire/msg -s wire/sig -o wire/pcrs
+    tpm2_flushcontext -t
+}
+check() {
+    tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+      -g sha256 -q verifier/nonce -f wire/pcrs
+}
+# Check signed selection and compare signed digest against an independent policy.
+# Strictly for this lab&#x27;s single SHA-256 bank, PCR 16, RSA/SHA-256 AK.
+policy() {
+    python3 - &lt;&lt;&#x27;PY&#x27;
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+r=BytesIO(Path(&#x27;wire/msg&#x27;).read_bytes())
+def take(n):
+    data=r.read(n)
+    if len(data)!=n: raise SystemExit(&#x27;truncated&#x27;)
+    return data
+def sized(): return take(int.from_bytes(take(2),&#x27;big&#x27;))
+if take(6)!=bytes.fromhex(&#x27;ff5443478018&#x27;): raise SystemExit(&#x27;not a TPM Quote&#x27;)
+sized()  # qualifiedSigner
+if sized()!=Path(&#x27;verifier/nonce&#x27;).read_bytes(): raise SystemExit(&#x27;wrong challenge&#x27;)
+take(17+8)  # TPMS_CLOCK_INFO and firmwareVersion
+if take(10)!=bytes.fromhex(&#x27;00000001 000b 03 000001&#x27;): raise SystemExit(&#x27;wrong PCR selection&#x27;)
+actual=sized()
+if len(actual)!=32 or r.read(): raise SystemExit(&#x27;invalid digest encoding&#x27;)
+H=lambda v:sha256(v).digest()
+expected=H(H(bytes(32)+H(b&#x27;boot:v1&#x27;)))
+print(&#x27;signed pcrDigest:&#x27;,actual.hex())
+if actual!=expected: raise SystemExit(42)
+PY
+}
+extend &#x27;boot:v1&#x27;
+issue
+quote
+check
+policy
+echo &quot;ACCEPT: signature, nonce, selection and reference match&quot;
+
+# 4. Old evidence under a fresh challenge must fail; control check isolates nonce.
+cp verifier/nonce verifier/previous
+issue
+if check &gt;verifier/replay.log 2&gt;&amp;1; then echo &quot;Unexpected replay success&quot;; exit 1; fi
+tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+    -g sha256 -q verifier/previous -f wire/pcrs
+echo &quot;REJECT: replay under a new nonce&quot;
+extend &#x27;extra&#x27;
+quote
+check
+rc=0
+policy || rc=$?
+if [[ &quot;$rc&quot; != 42 ]]; then echo &quot;Expected a policy mismatch, got $rc&quot;; exit 1; fi
+echo &quot;REJECT: fresh valid Quote, unexpected PCR digest&quot;
+</code></pre></details><aside><b>What a production service must add</b><p>Separate the roles with authenticated transport, validate EK provenance and AK templates, persist one-use challenges with deadlines, appraise complete platform logs and apply a versioned reference policy. Replace the lab parser with a vetted TPM library. One synthetic PCR cannot establish the integrity of a real device.</p></aside><div class="refs"><a href="https://github.com/stefanberger/swtpm" target="_blank" rel="noopener noreferrer">swtpm · Emulator ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_activatecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_activatecredential ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section></main></div>
+<footer class="wrap"><a href="../index.html">← Home</a><a href="#top">Back to top ↑</a></footer>
+</body></html>

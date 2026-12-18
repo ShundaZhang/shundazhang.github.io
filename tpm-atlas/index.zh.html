@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TPM 2.0 技术 · ShundaZhang</title>
+<link rel="icon" href="../favicon.svg">
+<link rel="stylesheet" href="tpm.css?v=95f8b6ecb75c">
+<script src="../language.js"></script>
+<script defer src="tpm.js?v=e536ff8ab137"></script>
+</head>
+<body id="top">
+<header><div class="wrap"><a href="../index.zh.html">← 返回主页</a>
+<div class="lang"><a data-atlas-lang="en" href="index.html" lang="en" aria-current="false">EN</a><a data-atlas-lang="zh" href="index.zh.html" lang="zh-CN" aria-current="page">中文</a></div></div></header>
+<div class="hero"><div class="wrap">
+<div><div class="kicker">20 / PLATFORM SECURITY</div>
+<h1>TPM 2.0 技术</h1>
+<p>服务器如何知道一台设备启动了什么？从注册一把证明密钥开始，读懂 PCR 度量与 Quote 签名。</p>
+<a class="cta" href="#intro">开始阅读 ↓</a><a href="#lab">远程证明实验 ↗</a></div>
+<div class="circuit"><div class="chip" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 6 53 14V30Q53 47 32 58Q11 47 11 30V14Z"/><path d="M21 31l8 8 15-17"/></svg></div>
+<ol><li><small>01</small><b>注册</b><span>EK / AK</span></li><li><small>02</small><b>度量</b><span>PCR / LOG</span></li><li><small>03</small><b>证明</b><span>NONCE / QUOTE</span></li><li><small>04</small><b>验证</b><span>POLICY</span></li></ol></div>
+</div></div>
+<div class="wrap layout"><nav aria-label="章节目录"><div class="kicker">阅读目录</div><a href="#intro"><span>01</span>TPM 的功能</a><a href="#objects"><span>02</span>对象与密封</a><a href="#keys"><span>03</span>EK / AK / Name</a><a href="#enroll"><span>04</span>TPM 注册</a><a href="#pcr"><span>05</span>PCR 与事件日志</a><a href="#quote"><span>06</span>远程证明</a><a href="#vtpm"><span>07</span>虚拟 TPM</a><a href="#tools"><span>08</span>tpm2-tools</a><a href="#lab"><span>09</span>远程证明实验</a></nav>
+<main><section id="intro"><div class="kicker">01 / TPM 的功能</div><h2>一台机器能证明什么？</h2><p>假设服务器要先确认一台笔记本的启动状态，再发放卷密钥。发一张“启动正常”的截图很容易被复制。更可靠的做法是让可信平台模块（Trusted Platform Module，TPM）把本次挑战和度量结果一起签名。服务器还需要认得这把签名密钥，并且知道什么样的度量结果可以接受。</p><figure><figcaption>TPM 内的三项操作，TPM 外的一次决策</figcaption><ol class="flow"><li><b>保护密钥</b><span>授权策略规定密钥何时可用。</span></li><li><b>累积度量</b><span>将外部提供的摘要累积到寄存器。</span></li><li><b>Quote</b><span>签发包含挑战的结构化报告。</span></li><li><b>判断状态</b><span>验证方按自己的参考策略作判断。</span></li></ol></figure><div class="gridtable"><table><thead><tr><th scope="col">功能</th><th scope="col">命令与对象</th><th scope="col">例子与边界</th></tr></thead><tbody><tr><th scope="row">密钥保护</th><td data-col="命令与对象">CreatePrimary · Create · Load · Sign</td><td data-col="例子与边界">可限制签名密钥不能复制，但满足策略的调用者仍可请求签名。</td></tr><tr><th scope="row">密封</th><td data-col="命令与对象">PolicyPCR · Unseal</td><td data-col="例子与边界">保护一小段解锁秘密，而非把整块磁盘送入 TPM 加密。</td></tr><tr><th scope="row">完整性</th><td data-col="命令与对象">PCR_Extend · PCR_Read · Quote</td><td data-col="例子与边界">固件或 OS 负责测量。TPM 无法自行判断输入摘要是否忠实反映实际执行的代码。</td></tr><tr><th scope="row">持久状态</th><td data-col="命令与对象">NV_DefineSpace · NV_Increment</td><td data-col="例子与边界">受保护的 NV 计数器可参与防回滚。还要限制索引删除、重新配置和虚拟机快照回退。</td></tr><tr><th scope="row">密码服务</th><td data-col="命令与对象">GetRandom · HMAC · GetCapability</td><td data-col="例子与边界">先查询算法与资源上限，不同实现能力可能不同。</td></tr></tbody></table></div><aside><b>验证与度量各有分工</b><p>安全启动决定下一段镜像能否运行；度量启动记录走过的路径。度量结果有签名，并不表示这条路径已经获准。</p></aside><a class="related" href="../secure-boot-atlas/index.zh.html">延伸阅读：从芯片到安全启动 ↗</a><div class="refs"><a href="https://learn.microsoft.com/en-us/windows/security/hardware-security/tpm/tpm-fundamentals" target="_blank" rel="noopener noreferrer">Microsoft · TPM fundamentals ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://www.kernel.org/doc/html/latest/security/tpm/tpm-security.html" target="_blank" rel="noopener noreferrer">Linux · TPM security ↗</a></div></section><section id="objects"><div class="kicker">02 / 对象与密封</div><h2>TPM 密钥放在哪里？</h2><p>理解 TPM 对象，可以从两部分入手：公开的描述和受保护的敏感部分。TPM 2.0 用层级组织对象。在相同条件下，相同层级种子和主对象模板可重新派生相同的主密钥；若相应种子改变，这个前提就不再成立。</p><div class="gridtable"><table><thead><tr><th scope="col">层级</th><th scope="col">常见用途</th><th scope="col">理解要点</th></tr></thead><tbody><tr><th scope="row">Endorsement</th><td data-col="常见用途">背书密钥 EK</td><td data-col="理解要点">凭据可将 EK 公钥与制造商或服务方绑定。须核对模板和算法。</td></tr><tr><th scope="row">Storage / Owner</th><td data-col="常见用途">存储根密钥 SRK</td><td data-col="理解要点">存储父密钥保护子对象，封装后的对象可存放在磁盘。</td></tr><tr><th scope="row">Platform</th><td data-col="常见用途">平台管理</td><td data-col="理解要点">一般由平台固件管理，不等于 OS 所有者。</td></tr><tr><th scope="row">Null</th><td data-col="常见用途">临时对象</td><td data-col="理解要点">空层级种子在 TPM Reset 时改变，不用于长期身份。</td></tr></tbody></table></div><figure><figcaption>密封解锁秘密 · 一种本地策略</figcaption><ol class="flow"><li><b>PolicyPCR</b><span>用试算会话计算预期策略摘要。</span></li><li><b>Create</b><span>把策略写入密封对象，避免留下单靠口令即可使用的授权路径。</span></li><li><b>Load</b><span>用原父对象加载，在真实策略会话中满足条件。</span></li><li><b>Unseal</b><span>获准后取回秘密，还要保护接收秘密的进程。</span></li></ol></figure><p>瞬态句柄是运行时引用，持久句柄让对象在重启后仍可被寻址。上下文文件并不是永久的私钥备份。升级固件前应验证恢复路径，以及策略如何获准更新，例如用受保护的策略签发者配合 PolicyAuthorize。</p><div class="refs"><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_policypcr.1/" target="_blank" rel="noopener noreferrer">tpm2_policypcr ↗</a><a href="https://www.kernel.org/doc/html/latest/security/tpm/tpm-security.html" target="_blank" rel="noopener noreferrer">Linux · TPM security ↗</a></div></section><section id="keys"><div class="kicker">03 / EK / AK / Name</div><h2>谁为证明密钥背书？</h2><div class="gridtable"><table><thead><tr><th scope="col">身份材料</th><th scope="col">用途</th><th scope="col">不要混淆</th></tr></thead><tbody><tr><th scope="row">EK</th><td data-col="用途">典型 EK 是受限解密密钥，用于凭据激活，私有部分受 TPM 保护。</td><td data-col="不要混淆">通常不直接签 Quote。一个 TPM 可以支持多种 EK 模板。</td></tr><tr><th scope="row">EK cert</th><td data-col="用途">签发者签署含 EK 公钥的证书。检查信任锚、证书规范、状态和公钥一致性。</td><td data-col="不要混淆">设备自行上传的公钥不能证明硬件来源。</td></tr><tr><th scope="row">AK</th><td data-col="用途">证明密钥对 TPM 生成的结构签名。注册时要核对公有区和属性。</td><td data-col="不要混淆">通常并非由 EK 签发 AK 证书。注册服务可签证书或固定 AK 公钥。</td></tr><tr><th scope="row">Name</th><td data-col="用途">标识包括对象属性和授权策略在内的公有区。</td><td data-col="不要混淆">不是槽号，也不只是 PEM 公钥的指纹。</td></tr></tbody></table></div><h3>为什么不能只哈希公钥？</h3><pre><code>Name = nameAlg_ID ‖ H_nameAlg(marshal(TPMT_PUBLIC))
+SHA-256: 00 0b ‖ 32-byte digest</code></pre><p>本例 AK 使用 SHA-256。参与哈希的是 TPMT_PUBLIC 的线格式，不含 TPM2B_PUBLIC 外层长度。验证端按本例模板检查 restricted、sign，排除 decrypt，并检查 fixedTPM、fixedParent 和 sensitiveDataOrigin。Name 必须自行计算，否则可能挑战的是一个对象，登记的却是另一个。</p><p>不同租户可分别使用和轮换 AK，减少身份关联。日常证明无需每次发送长期 EK。换机或退役时要停用旧注册记录。</p><div class="refs"><a href="https://www.trustedcomputinggroup.org/resources/documents/http-trustedcomputinggroup-org-wp-content-uploads-tcg-ek-credential-profile" target="_blank" rel="noopener noreferrer">TCG · EK Credential Profile ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation" target="_blank" rel="noopener noreferrer">Microsoft · Key attestation ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_createak.1/" target="_blank" rel="noopener noreferrer">tpm2_createak ↗</a></div></section><section id="enroll"><div class="kicker">04 / TPM 注册</div><h2>不导出私钥，怎样注册 AK？</h2><p>本地配置让 TPM 可以使用；远端注册让服务知道某台资产应该使用哪把 AK。两者不是一回事。以下假设注册方已经信任 EK 证书链，或持有受控交付时独立记录的 EK 公钥指纹。</p><figure><figcaption>凭据激活 · 一次性秘密如何流转</figcaption><ol class="seq"><li><b>设备端</b><span>→</span><b>验证端</b><p>01  通过认证通道发送 EK 证明材料、AK 公有区和资产标识。</p></li><li><b>设备端</b><span>←</span><b>验证端</b><p>02  验证 EK 和 AK 模板，生成随机 S。MakeCredential(EKpub, S, NameAK) 产生凭据包和加密秘密，将两者发给设备。</p></li><li><b>设备端</b><span>→</span><b>验证端</b><p>03  设备满足 EK 与指定 AK 的授权条件，用 ActivateCredential 恢复 S，返回与本次注册绑定的持有证明。</p></li><li><b>设备端</b><span>←</span><b>验证端</b><p>04  验证证明、作废 S，把资产与获准 AK、租户及策略版本绑定，返回注册结果。</p></li></ol></figure><p>以 RSA EK 为例，制证方用 EK 公钥保护一个种子，由种子派生密钥来保护凭据，并将凭据绑定到对象 Name。激活要求匹配的 EK 和指定对象位于同一 TPM。这说明了两把密钥的关系，不代表启动状态合规，也不单独证明 TPM 就在请求方身边。</p><aside><b>不要用同一份未验证请求建立信任</b><p>若注册方对上传的 EK 照单全收，软件模拟器也能激活。还要独立核验设备和租户，限制挑战有效期与频率，并把注册和后续请求绑定到各自的通信通道。</p></aside><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_makecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_makecredential ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_activatecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_activatecredential ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/http-trustedcomputinggroup-org-wp-content-uploads-tcg-ek-credential-profile" target="_blank" rel="noopener noreferrer">TCG · EK Credential Profile ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="pcr"><div class="kicker">05 / PCR 与事件日志</div><h2>一个 PCR 能记住什么？</h2><p>平台配置寄存器（Platform Configuration Register，PCR）保存的是累积摘要，而不是文件列表。使用同一种哈希算法的一组 PCR 称为一个 Bank。SHA-256 的 PCR 7 和 SHA-1 的 PCR 7 是不同的寄存器。扩展（Extend）按顺序拼接旧值与输入的事件摘要，再进行哈希。</p><pre><code>d₁ = H(event₁)          d₂ = H(event₂)
+P₁ = H(P₀ ‖ d₁)         P₂ = H(P₁ ‖ d₂)
+P₂ = H(H(P₀ ‖ d₁) ‖ d₂)</code></pre><p>这里的 ‖ 拼接原始字节，不是十六进制字符串。初值和重置权限取决于平台、启动 Locality 和 PCR 类型。下方以模拟器 SHA-256 PCR 16 的 32 字节全零初值演示，不会重置物理 TPM。</p><div class="lab" hidden><fieldset><legend>PCR 16 · 改一个字节，或交换顺序</legend>
+    <label>事件 A<input value="boot:v1" maxlength="128" spellcheck="false"></label>
+    <label>事件 B<input value="extra" maxlength="128" spellcheck="false"></label></fieldset>
+    <div class="actions"><button type="button">交换 A 和 B ⇄</button><button type="button">重置 ↺</button></div>
+    <div class="hashes" aria-live="polite"></div>
+    <small>UTF-8 编码，不含末尾换行，使用浏览器 Web Crypto 本地计算</small></div><h3>PCR 编号地图 · 以 PC 与 Linux 为例</h3><div class="gridtable"><table><thead><tr><th scope="col">编号</th><th scope="col">常见写入者与输入</th><th scope="col">如何解读</th></tr></thead><tbody><tr><th scope="row">0 / 1</th><td data-col="常见写入者与输入">核心固件代码 / 平台配置</td><td data-col="如何解读">固件升级和设置变更可能影响不同 PCR。</td></tr><tr><th scope="row">2 / 3</th><td data-col="常见写入者与输入">扩展固件代码 / 扩展设备配置</td><td data-col="如何解读">主板之外还要看扩展卡。</td></tr><tr><th scope="row">4 / 5</th><td data-col="常见写入者与输入">启动应用 / 分区信息</td><td data-col="如何解读">检查 EFI 加载器替换或 GPT 变化。</td></tr><tr><th scope="row">6 / 7</th><td data-col="常见写入者与输入">平台特定事件 / 安全启动策略与授权来源</td><td data-col="如何解读">PCR 7 不是布尔开关。信任数据库与签发路径不同都可能改变它。</td></tr><tr><th scope="row">8 / 9</th><td data-col="常见写入者与输入">GRUB 命令 / 文件及 Linux initrd 度量</td><td data-col="如何解读">实际内容取决于引导器和 initrd 交付路径。</td></tr><tr><th scope="row">10</th><td data-col="常见写入者与输入">Linux IMA 运行时度量</td><td data-col="如何解读">开机后还会变化，需匹配 IMA 日志。</td></tr><tr><th scope="row">11 / 12</th><td data-col="常见写入者与输入">systemd-stub 的 UKI 各段与启动阶段 / 参数与附加项</td><td data-col="如何解读">即使镜像相同，启动阶段推进也可能继续扩展 PCR 11。</td></tr><tr><th scope="row">13 / 14</th><td data-col="常见写入者与输入">systemd 扩展镜像 / shim 的 MOK 相关策略</td><td data-col="如何解读">需对照实际加载器及版本，并非硬件统一规定。</td></tr><tr><th scope="row">15 / 16</th><td data-col="常见写入者与输入">操作系统自定义 / 调试</td><td data-col="如何解读">本例只在一次性实验环境使用 PCR 16，不能作为生产环境的唯一证据。</td></tr><tr><th scope="row">17–22 / 23</th><td data-col="常见写入者与输入">动态信任根 / 应用使用</td><td data-col="如何解读">动态启动有特殊的重置及 Locality 要求，需核对平台配置。</td></tr></tbody></table></div><h3>事件日志为摘要提供解释</h3><p>从对应 Bank 规定的初值开始，按顺序重放属于该 PCR 的事件。按格式单独处理 EV_NO_ACTION 等不参与扩展的记录。先用重建的值核对签名保护的摘要，再逐条确认关键事件是否匹配获准的软件和配置。</p><p>重放吻合能约束被扩展的摘要序列，不能自动认证所有日志描述。例如 EFI 程序要按规范计算 PE/COFF 镜像摘要，不能只哈希路径字符串。还要检查事件语义和覆盖范围；没被度量的输入不会凭空得到保护。</p><div class="refs"><a href="https://uapi-group.org/specifications/specs/linux_tpm_pcr_registry/" target="_blank" rel="noopener noreferrer">UAPI · Linux PCR registry ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_pcrextend.1/" target="_blank" rel="noopener noreferrer">tpm2_pcrextend ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_eventlog.1/" target="_blank" rel="noopener noreferrer">tpm2_eventlog ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="quote"><div class="kicker">06 / 远程证明</div><h2>Quote 到底签了什么？</h2><figure><figcaption>每次判断都使用新挑战</figcaption><ol class="seq"><li><b>设备端</b><span>←</span><b>验证端</b><p>01  发送不可预测的随机挑战 N 和要求的 Bank、编号。留存预期选择、策略和过期时间。</p></li><li><b>设备端</b><span>→</span><b>验证端</b><p>02  TPM2_Quote 用注册的 AK 签署 TPMS_ATTEST 结构。发回结构、签名、PCR 值和相应事件日志。</p></li><li><b>设备端</b><span>←</span><b>验证端</b><p>03  验证并消费挑战，评估参考策略。把限定用途、短期有效的结果交给依赖方。</p></li></ol></figure><pre><code>TPMS_ATTEST
+├─ magic = 0xff544347   type = 0x8018 (QUOTE)
+├─ qualifiedSigner      extraData = N
+├─ clockInfo            firmwareVersion
+└─ attested.quote
+   ├─ pcrSelect = sha256:16
+   └─ pcrDigest = SHA256(PCR16)
+
+signature = Sign_AK(marshal(TPMS_ATTEST))</code></pre><p>这个 RSA/SHA-256 示例中，签名覆盖序列化结构，不直接覆盖日志。若有多项，按选择列表的顺序取各 Bank 的值，Bank 内按编号升序拼接 PCR 原始字节，再用 Quote 签名方案指定的哈希算法计算摘要。该算法不一定与 Bank 相同。PCR 选择本身也在签名范围内。</p><figure><figcaption>四项相互独立的检查</figcaption><ol class="flow"><li><b>身份</b><span>使用注册 AK，核验结构类型、签名者要求和算法。</span></li><li><b>新鲜度</b><span>匹配本次未使用的随机挑战和会话，拒绝过期与重复结果。</span></li><li><b>覆盖范围</b><span>要求准确的 PCR 选择，重算摘要，重放相应日志。</span></li><li><b>策略</b><span>对照获准版本、配置和撤销项。缺少必要证据时不放行。</span></li></ol></figure><aside><b>如果请求被转发呢？</b><p>随机挑战可以防止简单重放，却不能独自绑定网络端点。生产协议应把挑战绑定到预期会话、依赖方和接收结果的密钥。TPM 时钟信息不能替代验证方的新鲜度检查。</p></aside><a class="related" href="/trusted-boot-attestation-atlas/index.zh.html">延伸阅读：RATS 角色与远程证明 ↗</a><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a><a href="https://www.trustedcomputinggroup.org/resources/documents/tpm-library-specification" target="_blank" rel="noopener noreferrer">TCG · TPM 2.0 Library ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9334.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9334 ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section><section id="vtpm"><div class="kicker">07 / 虚拟 TPM</div><h2>谁控制着虚拟 TPM？</h2><figure><figcaption>QEMU + swtpm · 每个虚拟机独立实例</figcaption><ol class="flow"><li><b>客户机</b><span>UEFI 和客户机驱动发送 TPM 命令。</span></li><li><b>QEMU</b><span>TIS 或 CRB 前端呈现 TPM 设备。</span></li><li><b>swtpm</b><span>经套接字交给基于 libtpms 的软件 TPM。</span></li><li><b>状态</b><span>独立状态存储保存种子、NV 和持久对象。</span></li></ol></figure><h3>libvirt 如何描述这个设备</h3><pre><code>&lt;devices&gt;
+  &lt;tpm model=&quot;tpm-crb&quot;&gt;
+    &lt;backend type=&quot;emulator&quot; version=&quot;2.0&quot;/&gt;
+  &lt;/tpm&gt;
+&lt;/devices&gt;</code></pre><p>这是适配机型的域 XML 片段，不是一台完整虚拟机。libvirt 可以管理模拟器生命周期及私有状态。前端决定客户机看到的寄存器接口，后端决定谁执行命令。下方独立实验直接连接 swtpm，并不启动 QEMU。</p><div class="gridtable"><table><thead><tr><th scope="col">实现</th><th scope="col">信任边界</th><th scope="col">审查问题</th></tr></thead><tbody><tr><th scope="row">dTPM / fTPM</th><td data-col="信任边界">独立 TPM 硬件 / 处理器受保护环境里的固件实现。</td><td data-col="审查问题">依赖哪些固件、总线、隔离机制和厂商根？</td></tr><tr><th scope="row">物理直通</th><td data-col="信任边界">客户机通过后端访问宿主 TPM，不会凭空获得独立芯片。</td><td data-col="审查问题">独占、启动度量归属和迁移限制是否明确？</td></tr><tr><th scope="row">swtpm</th><td data-col="信任边界">由宿主管理的软件进程和状态。</td><td data-col="审查问题">谁可以复制、恢复状态？仅静态加密不能抵御运行中的特权宿主。</td></tr><tr><th scope="row">Azure Confidential VM</th><td data-col="信任边界">在受支持的部署上，硬件报告将客户机 vTPM 的 AK 绑定到受保护的虚拟机环境。</td><td data-col="审查问题">先核验硬件报告、TCB、受度量环境和 AK 绑定，再信任客户机 Quote。</td></tr></tbody></table></div><aside><b>迁移也在搬运身份</b><p>磁盘、内存和 vTPM 状态要协调迁移。认证目标、保护传输密钥、阻止源实例再次运行，并在可回滚状态之外记录代际。克隆机通常应重新注册身份。丢失 vTPM 可能导致密封的磁盘密钥无法恢复。</p></aside><div class="refs"><a href="https://www.qemu.org/docs/master/specs/tpm.html" target="_blank" rel="noopener noreferrer">QEMU · TPM device ↗</a><a href="https://libvirt.org/formatdomain.html#tpm-device" target="_blank" rel="noopener noreferrer">libvirt · TPM device ↗</a><a href="https://github.com/stefanberger/swtpm" target="_blank" rel="noopener noreferrer">swtpm · Emulator ↗</a><a href="https://learn.microsoft.com/en-us/azure/confidential-computing/virtual-tpms-in-azure-confidential-vm" target="_blank" rel="noopener noreferrer">Azure · Confidential VM vTPM ↗</a></div></section><section id="tools"><div class="kicker">08 / tpm2-tools</div><h2>先确认工具连的是哪一个 TPM</h2><p>Linux 上 tpm2-tools 通过 TCTI 传输接口访问 TPM。/dev/tpmrm0 是内核资源管理器设备，帮助不同客户端管理瞬态资源；/dev/tpm0 是原始接口。每次实验前先确认目标，未设置传输接口时工具可能自动选择设备。</p><h3>在授权 Linux 系统上只读检查</h3><pre><code>ls -l /dev/tpm*
+(
+  export TPM2TOOLS_TCTI=device:/dev/tpmrm0
+  tpm2_getcap properties-fixed
+  tpm2_getcap pcrs
+  tpm2_getcap handles-persistent
+  tpm2_pcrread sha256:0,2,4,7
+)
+tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements</code></pre><p>子 Shell 将传输设置限定在括号内。查看厂商、固件版本、启用的 Bank 和持久句柄，只读取已分配的 Bank。固件日志依赖内核支持、securityfs 挂载及读取权限。没有日志不等于 PCR 全零。不要随意公开设备标识或完整事件日志。</p><div class="gridtable"><table><thead><tr><th scope="col">命令组合</th><th scope="col">输入 → 输出</th><th scope="col">易错点</th></tr></thead><tbody><tr><th scope="row">createek / createak</th><td data-col="输入 → 输出">模板和父对象 → 公有区、对象引用、Name。</td><td data-col="易错点">创建 EK 不会自动获得厂商证书。</td></tr><tr><th scope="row">makecredential / activatecredential</th><td data-col="输入 → 输出">EK 公有区、AK Name、S → 凭据包 → 恢复 S。</td><td data-col="易错点">制证可用 -T none 离线完成；激活需要目标 TPM 和授权。</td></tr><tr><th scope="row">quote / checkquote</th><td data-col="输入 → 输出">AK、挑战和选择 → 消息、签名与 PCR 文件。</td><td data-col="易错点">使用验证方保存的挑战和已注册 AK，不接受响应中临时指定的替代值。另核对所选 PCR。</td></tr><tr><th scope="row">pcrread / eventlog</th><td data-col="输入 → 输出">当前寄存器值 / 固件事件序列。</td><td data-col="易错点">两次读取间寄存器可能变化。需获取一致的快照，必要时补充 OS 后续日志。</td></tr></tbody></table></div><aside><b>写操作留在模拟器里</b><p>不要为了跟练清空生产 TPM、驱逐持久对象或扩展真实 PCR。实验使用全新的断网软件 TPM，不映射宿主设备。</p></aside><div class="refs"><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_pcrread.1/" target="_blank" rel="noopener noreferrer">tpm2_pcrread ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_eventlog.1/" target="_blank" rel="noopener noreferrer">tpm2_eventlog ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_createak.1/" target="_blank" rel="noopener noreferrer">tpm2_createak ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a></div></section><section id="lab"><div class="kicker">09 / 远程证明实验</div><h2>一次注册，三次判定</h2><p>使用软件 TPM 真正执行凭据激活和 Quote 签名。设备与验证方是同一临时容器中的两个逻辑角色，wire/ 目录里的文件充当网络消息。验证方在配置时固定实验 EK，并从批准的字符串 boot:v1 独立计算预期值。这里不涉及硬件证书、真实远程网络或生产事件日志。</p><div class="downloads"><a download href="Dockerfile">↓ Dockerfile</a><a download href="quote-lab.sh">↓ quote-lab.sh</a></div><h3>1 · 构建与运行</h3><p>将两个文件按原名保存在同一目录，先阅读脚本。构建 Docker 镜像时需要访问 Debian 软件源，运行时断网。以下命令适合 Bash 等终端，容器内不使用 sudo，也不挂载宿主目录。执行结束后容器自动移除。</p><pre><code>docker build -t tpm-atlas-local:bookworm - &lt; Dockerfile
+docker run --rm -i --network none --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=32m --cap-drop ALL \
+  --security-opt=no-new-privileges tpm-atlas-local:bookworm &lt; quote-lab.sh</code></pre><h3>2 · 沿着文件看证明过程</h3><figure><figcaption>一次实验，三个目录</figcaption><ol class="flow"><li><b>device/</b><span>AK 上下文和恢复的注册秘密。</span></li><li><b>wire/</b><span>挑战、公有区和签名证据。</span></li><li><b>verifier/</b><span>固定 EK、注册 AK、挑战及本地策略。</span></li><li><b>结论</b><span>先检查证据，再判断是否合规。</span></li></ol></figure><pre><code>quote() {
+    tpm2_quote -Q -c device/ak.ctx -l sha256:16 -g sha256 \
+      -q wire/challenge -m wire/msg -s wire/sig -o wire/pcrs
+    tpm2_flushcontext -t
+}
+check() {
+    tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+      -g sha256 -q verifier/nonce -f wire/pcrs
+}</code></pre><p>验证方检查受限 RSA 签名密钥属性并重算 AK Name。确认激活秘密生成的 HMAC 后，才保存 AK 公有区。每次新决策都生成 32 字节随机挑战。Quote 只选择 SHA-256 Bank 的 PCR 16，对应三个字节的位图 00 00 01。</p><pre><code>approved = SHA256(&quot;boot:v1&quot;)
+PCR16 = SHA256(00 × 32 ‖ approved)
+expected pcrDigest = SHA256(PCR16)</code></pre><h3>3 · 预测三次判定</h3><div class="gridtable"><table><thead><tr><th scope="col">场景</th><th scope="col">密码学检查</th><th scope="col">最终判断</th></tr></thead><tbody><tr><th scope="row">boot:v1</th><td data-col="密码学检查">签名者已注册，挑战新鲜，PCR 文件一致。</td><td data-col="最终判断">通过 · 符合独立基线。</td></tr><tr><th scope="row">旧证据重放</th><td data-col="密码学检查">原签名完好，但验证端已经换了随机挑战。</td><td data-col="最终判断">拒绝 · 用旧挑战复核仍通过，确认区别在新鲜度。</td></tr><tr><th scope="row">boot:v1 → extra</th><td data-col="密码学检查">新签名有效，PCR 文件一致。</td><td data-col="最终判断">拒绝 · 摘要不再符合只允许一个事件的基线。</td></tr></tbody></table></div><p>回到上方 PCR 计算器对照以下两个签名覆盖的摘要。第一个是 H(P₁)，不是 P₁ 本身；第二个是 H(P₂)。</p><pre><code>H(P₁) = c9453f1b4905b7e8afa7cd4a7bac39b26a904b6bd4bf86d17bc0ffc0a8aaaa71
+H(P₂) = 69b085950f80491c7716e9c68e873d7877cdf74248eec7dc98ca57f012e8802d</code></pre><a class="related" href="#pcr">回到 PCR 计算器 ↑</a><details><summary>展开完整实验脚本</summary><pre><code>#!/bin/bash
+# Single-container protocol trace. No real TPM, network peer or manufacturer certificate.
+set -euo pipefail
+umask 077
+if [[ ! -f /.dockerenv || -e /dev/tpm0 || -e /dev/tpmrm0 ]]; then
+    echo &quot;Use the documented disposable Docker container, without a TPM device.&quot; &gt;&amp;2
+    exit 1
+fi
+work=$(mktemp -d /tmp/quote.XXXXXXXX)
+cd &quot;$work&quot;
+mkdir state device verifier wire
+export TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321
+swtpm socket --tpm2 --tpmstate dir=state \
+  --server type=tcp,port=2321,bindaddr=127.0.0.1 \
+  --ctrl type=tcp,port=2322,bindaddr=127.0.0.1 --flags not-need-init &amp;
+pid=$!
+trap &#x27;kill &quot;$pid&quot; 2&gt;/dev/null || true&#x27; EXIT
+ready=no
+for i in {1..60}; do
+    kill -0 &quot;$pid&quot;
+    if tpm2_startup -c 2&gt;startup.log; then ready=yes; break; fi
+    sleep 0.05
+done
+[[ $ready == yes ]] || { cat startup.log; exit 1; }
+kill -0 &quot;$pid&quot;
+tpm2_getcap properties-fixed &gt;device/properties
+tpm2_quote -v
+
+# 1. Provision a lab identity. The verifier pins this EK locally BEFORE enrollment.
+# Production needs an independently trusted EK, approved templates and asset binding.
+ek=0x81010001
+tpm2_createek -Q -G rsa -c &quot;$ek&quot; -u device/ek.pub
+cp device/ek.pub verifier/pinned.ek
+tpm2_createak -Q -C &quot;$ek&quot; -G rsa -g sha256 -s rsassa \
+    -c device/ak.ctx -u wire/ak.pub -n device/ak.name
+tpm2_flushcontext -t
+# Recompute Name using the marshaled TPMT_PUBLIC (skip TPM2B length).
+name=$(python3 - &lt;&lt;&#x27;PY&#x27;
+from hashlib import sha256
+from pathlib import Path
+b=Path(&#x27;wire/ak.pub&#x27;).read_bytes()
+if int.from_bytes(b[:2],&#x27;big&#x27;)!=len(b)-2 or b[2:6]!=bytes.fromhex(&#x27;0001000b&#x27;):
+    raise SystemExit(&#x27;expected RSA / SHA-256&#x27;)
+attrs=int.from_bytes(b[6:10],&#x27;big&#x27;)
+if (attrs &amp; 0x70032)!=0x50032:
+    raise SystemExit(&#x27;expected restricted, signing, fixedTPM, fixedParent, sensitiveDataOrigin&#x27;)
+print(&#x27;000b&#x27;+sha256(b[2:]).hexdigest())
+PY
+)
+# 2. Verifier -&gt; device: an activation challenge, not a Quote nonce.
+openssl rand -out verifier/secret 32
+tpm2_makecredential -Q -T none -u verifier/pinned.ek -n &quot;$name&quot; \
+    -s verifier/secret -o wire/credential
+tpm2_startauthsession --policy-session -S device/session
+tpm2_policysecret -Q -S device/session -c e
+tpm2_activatecredential -Q -c device/ak.ctx -C &quot;$ek&quot; \
+    -P session:device/session -i wire/credential -o device/recovered
+tpm2_flushcontext device/session
+tpm2_flushcontext -t
+# Exchange a proof instead of the raw secret. Lab directories simulate protocol roles.
+proof() {
+    python3 -c &#x27;import hmac,sys; print(hmac.digest(open(sys.argv[1],&quot;rb&quot;).read(),b&quot;enroll-v1&quot;+bytes.fromhex(sys.argv[2]),&quot;sha256&quot;).hex())&#x27; &quot;$1&quot; &quot;$name&quot;
+}
+proof device/recovered &gt;wire/proof
+proof verifier/secret &gt;verifier/expected
+cmp wire/proof verifier/expected
+cp wire/ak.pub verifier/enrolled.ak
+echo &quot;ENROLLED: activation proof matches&quot;
+
+# 3. This mock device starts at 32 zero bytes and measures one synthetic event.
+extend() {
+    local digest
+    digest=$(printf %s &quot;$1&quot; | openssl dgst -sha256 -r | cut -d&#x27; &#x27; -f1)
+    tpm2_pcrextend &quot;16:sha256=$digest&quot;
+}
+issue() {
+    openssl rand -out verifier/nonce 32
+    cp verifier/nonce wire/challenge
+}
+quote() {
+    tpm2_quote -Q -c device/ak.ctx -l sha256:16 -g sha256 \
+      -q wire/challenge -m wire/msg -s wire/sig -o wire/pcrs
+    tpm2_flushcontext -t
+}
+check() {
+    tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+      -g sha256 -q verifier/nonce -f wire/pcrs
+}
+# Check signed selection and compare signed digest against an independent policy.
+# Strictly for this lab&#x27;s single SHA-256 bank, PCR 16, RSA/SHA-256 AK.
+policy() {
+    python3 - &lt;&lt;&#x27;PY&#x27;
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+r=BytesIO(Path(&#x27;wire/msg&#x27;).read_bytes())
+def take(n):
+    data=r.read(n)
+    if len(data)!=n: raise SystemExit(&#x27;truncated&#x27;)
+    return data
+def sized(): return take(int.from_bytes(take(2),&#x27;big&#x27;))
+if take(6)!=bytes.fromhex(&#x27;ff5443478018&#x27;): raise SystemExit(&#x27;not a TPM Quote&#x27;)
+sized()  # qualifiedSigner
+if sized()!=Path(&#x27;verifier/nonce&#x27;).read_bytes(): raise SystemExit(&#x27;wrong challenge&#x27;)
+take(17+8)  # TPMS_CLOCK_INFO and firmwareVersion
+if take(10)!=bytes.fromhex(&#x27;00000001 000b 03 000001&#x27;): raise SystemExit(&#x27;wrong PCR selection&#x27;)
+actual=sized()
+if len(actual)!=32 or r.read(): raise SystemExit(&#x27;invalid digest encoding&#x27;)
+H=lambda v:sha256(v).digest()
+expected=H(H(bytes(32)+H(b&#x27;boot:v1&#x27;)))
+print(&#x27;signed pcrDigest:&#x27;,actual.hex())
+if actual!=expected: raise SystemExit(42)
+PY
+}
+extend &#x27;boot:v1&#x27;
+issue
+quote
+check
+policy
+echo &quot;ACCEPT: signature, nonce, selection and reference match&quot;
+
+# 4. Old evidence under a fresh challenge must fail; control check isolates nonce.
+cp verifier/nonce verifier/previous
+issue
+if check &gt;verifier/replay.log 2&gt;&amp;1; then echo &quot;Unexpected replay success&quot;; exit 1; fi
+tpm2_checkquote -Q -u verifier/enrolled.ak -m wire/msg -s wire/sig \
+    -g sha256 -q verifier/previous -f wire/pcrs
+echo &quot;REJECT: replay under a new nonce&quot;
+extend &#x27;extra&#x27;
+quote
+check
+rc=0
+policy || rc=$?
+if [[ &quot;$rc&quot; != 42 ]]; then echo &quot;Expected a policy mismatch, got $rc&quot;; exit 1; fi
+echo &quot;REJECT: fresh valid Quote, unexpected PCR digest&quot;
+</code></pre></details><aside><b>走向真实部署还缺什么</b><p>将两端部署到独立的信任边界，使用认证传输，核验 EK 来源与 AK 模板，保存有截止时间的一次性挑战，审查完整平台日志并使用版本化参考策略。用成熟 TPM 库替换实验专用解析器。单个合成 PCR 不足以证明真实设备的完整性。</p></aside><div class="refs"><a href="https://github.com/stefanberger/swtpm" target="_blank" rel="noopener noreferrer">swtpm · Emulator ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_activatecredential.1/" target="_blank" rel="noopener noreferrer">tpm2_activatecredential ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_quote.1/" target="_blank" rel="noopener noreferrer">tpm2_quote ↗</a><a href="https://tpm2-tools.readthedocs.io/en/latest/man/tpm2_checkquote.1/" target="_blank" rel="noopener noreferrer">tpm2_checkquote ↗</a><a href="https://www.rfc-editor.org/rfc/rfc9683.html" target="_blank" rel="noopener noreferrer">IETF · RFC 9683 ↗</a></div></section></main></div>
+<footer class="wrap"><a href="../index.zh.html">← 返回主页</a><a href="#top">回到顶部 ↑</a></footer>
+</body></html>
